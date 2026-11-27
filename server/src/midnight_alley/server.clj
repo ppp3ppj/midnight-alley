@@ -16,6 +16,13 @@
         nil))
     (catch Exception _ nil)))                               ; ignore malformed messages
 
+(defn- log-error
+  "A go-loop that throws dies silently while the HTTP server keeps answering, so
+  report the error and let the caller keep looping."
+  [msg ^Throwable t]
+  (binding [*out* *err*] (println msg (.getMessage t)))
+  (.printStackTrace t))
+
 (defn start!
   "Start the server on `port`, serving the browser build from `public-dir`.
   Returns a function that stops it."
@@ -41,9 +48,11 @@
     (a/tap snapshots tap-ch)
     (a/go-loop []
       (when-some [snap (a/<! tap-ch)]
-        (let [msg (json/generate-string snap)]
-          (reset! latest msg)
-          (doseq [ch @clients] (http/send! ch msg)))
+        (try
+          (let [msg (json/generate-string snap)]
+            (reset! latest msg)
+            (doseq [ch @clients] (http/send! ch msg)))
+          (catch Throwable t (log-error "snapshot broadcast failed:" t)))
         (recur)))
     (let [stop-server (http/run-server handler {:port port})]
       (fn []

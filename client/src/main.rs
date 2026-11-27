@@ -101,17 +101,38 @@ struct EventView {
     roof: Option<usize>,
 }
 
+/// Seconds of silence before the first reconnect; doubles after each try, up to `MAX_RETRY_AFTER`.
+const FIRST_RETRY_AFTER: f64 = 10.0;
+const MAX_RETRY_AFTER: f64 = 60.0;
+
 struct Net {
     ws: Option<WebSocket>,
+    /// Desktop only: quad-net cannot close a WebSocket, and a dropped one panics in its
+    /// reader thread (`SendError`) on its next message. So replaced sockets are parked
+    /// here and drained, instead of dropped.
+    retired: Vec<WebSocket>,
     last_msg: f64,
     last_try: f64,
+    retry_after: f64,
 }
 
 impl Net {
     fn new() -> Self {
-        let mut net = Net { ws: None, last_msg: 0.0, last_try: 0.0 };
+        let mut net = Net { ws: None, retired: Vec::new(), last_msg: 0.0, last_try: 0.0, retry_after: FIRST_RETRY_AFTER };
         net.try_connect();
         net
+    }
+
+    /// Put the current socket aside (desktop) or drop it (browser: all sockets share one
+    /// JS receive buffer, so draining a retired one would steal the new socket's messages).
+    fn retire_current(&mut self) {
+        let old = self.ws.take();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(old) = old {
+            self.retired.push(old);
+        }
+        #[cfg(target_arch = "wasm32")]
+        drop(old);
     }
 
     fn server() -> String {
@@ -138,11 +159,10 @@ impl Net {
     fn try_connect(&mut self) {
         self.last_try = get_time();
         self.last_msg = get_time();
-        self.ws = if Self::reachable() {
-            WebSocket::connect(format!("ws://{}/ws", Self::server())).ok()
-        } else {
-            None
-        };
+        self.retire_current();
+        if Self::reachable() {
+            self.ws = WebSocket::connect(format!("ws://{}/ws", Self::server())).ok();
+        }
     }
 
     fn connected(&self) -> bool {
@@ -155,14 +175,28 @@ impl Net {
         if let Some(ws) = self.ws.as_mut() {
             while let Some(bytes) = ws.try_recv() {
                 self.last_msg = get_time();
+                self.retry_after = FIRST_RETRY_AFTER;
                 match serde_json::from_slice::<Snapshot>(&bytes) {
                     Ok(snap) => out.push(snap),
                     Err(e) => eprintln!("bad snapshot: {e}"),
                 }
             }
         }
-        // nothing for a while (server down or restarted): try again every 3 seconds
-        if !self.connected() && get_time() - self.last_try > 3.0 {
+        // keep retired sockets' channels empty (their messages are stale)
+        for old in self.retired.iter_mut() {
+            while old.try_recv().is_some() {}
+        }
+
+        let now = get_time();
+        if self.ws.is_none() {
+            // server was not reachable (desktop): probing the port is cheap, retry every 3 s
+            if now - self.last_try > 3.0 {
+                self.try_connect();
+            }
+        } else if now - self.last_msg > self.retry_after {
+            // A live socket that went quiet may just be a slow server. Every reconnect
+            // leaves the old socket behind, so wait long and back off instead of hammering.
+            self.retry_after = (self.retry_after * 2.0).min(MAX_RETRY_AFTER);
             self.try_connect();
         }
         out
