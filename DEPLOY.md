@@ -45,11 +45,46 @@ belongs in the repo.
 | Piece | Where |
 | --- | --- |
 | Image build (wasm, uberjar, runtime) | `Dockerfile` |
-| Port | `EXPOSE 5000`, `PORT=5000`; Dokku maps `http:80:5000` (`https:443:5000` with SSL) |
+| Port | the app listens on `PORT=5000`; the Dockerfile has **no** `EXPOSE`, so Dokku maps `http:80:5000` (`https:443:5000` with SSL) |
 | Health check | `app.json` -> `GET /health` on port 5000 |
 | WebSocket | `/ws`, proxied by Dokku's nginx without extra config |
 
+Do not add `EXPOSE 5000` to the Dockerfile: Dokku then proxies that same host port (`http:5000:5000`) and nothing
+answers on port 80.
+
 Check a deploy: `dokku ports:report midnight-alley`, `dokku checks:report midnight-alley`, `dokku logs midnight-alley -t`.
+
+## Port mapping on an app that already exists
+
+Dokku keeps the port mapping from the first deploy and does not change it on later pushes. If the app answers on
+`:5000` but not on 80 (or you get a 502 from Cloudflare), set it by hand once:
+
+```sh
+dokku ports:set midnight-alley http:80:5000
+# only with a certificate on the origin (letsencrypt) and Cloudflare SSL mode Full/Strict:
+# dokku ports:set midnight-alley http:80:5000 https:443:5000
+dokku ports:list midnight-alley          # expect http:80:5000
+```
+
+## Behind Cloudflare
+
+- **Tunnel (`cloudflared`)**: point the service at `http://localhost:80`. Cloudflare terminates TLS, so `http:80:5000`
+  is enough. A plain-text `error code: 502` from Cloudflare usually means the tunnel target has nothing listening.
+- **Proxied DNS (orange cloud)**: SSL mode *Flexible* needs only `http:80:5000`; *Full*/*Strict* also needs
+  `https:443:5000` and a valid certificate on the origin. WebSockets work through Cloudflare by default.
+
+## Troubleshooting
+
+On the server (replace the app name and host as needed):
+
+```sh
+dokku ports:report midnight-alley
+dokku nginx:show-config midnight-alley | head -40
+dokku logs midnight-alley -t
+H=your-app.example.com
+curl -sI -H "Host: $H" http://localhost/        # nginx on port 80 should answer 200
+curl -sI -H "Host: $H" http://localhost:5000/   # 200 here but not on 80 means the mapping is http:5000:5000
+```
 
 A redeploy restarts the world (rats, food and the diary are in memory); connected browsers reconnect by themselves
 after about 10 seconds of silence.

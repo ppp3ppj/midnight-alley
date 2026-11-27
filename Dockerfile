@@ -39,7 +39,8 @@ COPY client/assets ./public/assets
 RUN rm -rf ./public/assets/_source && chown -R app:app /app
 USER app
 
-# core.clj reads PORT and PUBLIC_DIR. Dokku maps http:80 -> 5000 from EXPOSE.
+# core.clj reads PORT and PUBLIC_DIR.
+# No EXPOSE on purpose: Dokku proxies an EXPOSEd port on that same host port (http:5000:5000), but for a
+# Dockerfile without EXPOSE it defaults to http:80:5000 (+ https:443:5000 with SSL), which is what we want.
 ENV PORT=5000 PUBLIC_DIR=/app/public
-EXPOSE 5000
 CMD ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/midnight-alley.jar"]
