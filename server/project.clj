@@ -5,5 +5,7 @@
                  [http-kit "2.8.0"]
                  [cheshire "5.13.0"]]
   :main midnight-alley.core
+  :profiles {:uberjar {:aot :all}}
+  :uberjar-name "midnight-alley.jar"
   :source-paths ["src"]
   :test-paths ["test"])

@@ -1,0 +1,7 @@
+.git
+.claude
+**/target
+# build output: the image builds its own, a stale local copy must never win
+server/public/client.wasm
+server/public/assets
+client/assets/_source

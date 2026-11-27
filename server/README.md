@@ -29,6 +29,8 @@ and the wasm client connects back to `/ws` on the same address.
 
 Quick check once it runs: `curl http://localhost:8080/snapshot`
 
+Deploying to a server: see [../DEPLOY.md](../DEPLOY.md) (Dokku, `git push dokku main`).
+
 ## Protocol
 
 Server to browser, every 100 ms: a JSON snapshot
