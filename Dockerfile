@@ -4,7 +4,9 @@
 #   docker build -t midnight-alley . && docker run --rm -p 8080:5000 midnight-alley
 
 # ---- 1. Rust client -> wasm (same as build.sh) ------------------------------
-FROM rust:1 AS wasm
+# Pinned to the Rust used for local builds. rust:1 (floating) moved on to a release whose linker
+# rejects the undefined JS imports (ws_connect, js_*) that macroquad/quad-net get from the page.
+FROM rust:1.92 AS wasm
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src/client
 # dependencies first, so source edits don't re-download and rebuild them
